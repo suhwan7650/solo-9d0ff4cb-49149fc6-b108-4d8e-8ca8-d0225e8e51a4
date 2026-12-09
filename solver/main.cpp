@@ -31,6 +31,8 @@
 #include <string>
 #include <vector>
 
+#include "valve.hpp"
+
 using namespace std;
 
 static const double PI = 3.14159265358979323846264338327950288;
@@ -658,6 +660,10 @@ static int runSelftest() {
     }
     check(same, "同进程重复求解 256 工况结果逐位一致");
 
+    // --- 停泵切阀瞬态模块自测（失败数并入总失败数） ---
+    cout << "\n";
+    failures += valve::runValveSelftest();
+
     cout << (failures == 0 ? "SELFTEST_OK\n" : "SELFTEST_FAILED\n");
     return failures == 0 ? 0 : 1;
 }
@@ -667,7 +673,9 @@ static int runSelftest() {
 // ---------------------------------------------------------------------------
 static void printUsage(const char *prog) {
     cerr << "Usage:\n"
-         << "  " << prog << " --offset <e> --flow <Q> --grid <64|128|256 [--json]\n"
+         << "  " << prog << " --offset <e> --flow <Q> --grid <64|128|256> [--json]\n"
+         << "  " << prog << " --valve --flow <Q=0.5..2> --limit <L=1e-5..0.1>\n"
+         << "                 --grid <64|128|4096> [--json]\n"
          << "  " << prog << " --selftest\n"
          << "  " << prog << " --help\n";
 }
@@ -675,9 +683,10 @@ static void printUsage(const char *prog) {
 int main(int argc, char **argv) {
     vector<string> args(argv + 1, argv + argc);
     bool wantJson = false, wantSelftest = false, wantHelp = false;
-    double e = 0.0, q = 0.0;
+    bool wantValve = false;
+    double e = 0.0, q = 0.0, vLimit = 0.0;
     int N = 0;
-    bool hasE = false, hasQ = false, hasN = false;
+    bool hasE = false, hasQ = false, hasN = false, hasLimit = false;
 
     try {
         for (size_t k = 0; k < args.size(); ++k) {
@@ -689,8 +698,10 @@ int main(int argc, char **argv) {
             if (a == "--json") { wantJson = true; }
             else if (a == "--selftest") { wantSelftest = true; }
             else if (a == "--help" || a == "-h") { wantHelp = true; }
+            else if (a == "--valve") { wantValve = true; }
             else if (a == "--offset") { e = stod(nextValue(a)); hasE = true; }
             else if (a == "--flow") { q = stod(nextValue(a)); hasQ = true; }
+            else if (a == "--limit") { vLimit = stod(nextValue(a)); hasLimit = true; }
             else if (a == "--grid") { N = stoi(nextValue(a)); hasN = true; }
             else { cerr << "unknown argument: " << a << "\n"; printUsage(argv[0]); return 2; }
         }
@@ -703,6 +714,36 @@ int main(int argc, char **argv) {
     if (wantHelp) { printUsage(argv[0]); return 0; }
     if (wantSelftest) return runSelftest();
 
+    // ---- 停泵切阀瞬态试算模式 ----
+    if (wantValve) {
+        if (!hasQ || !hasLimit || !hasN) {
+            cerr << "error: --valve requires --flow, --limit and --grid\n";
+            printUsage(argv[0]);
+            return 2;
+        }
+        if (!isfinite(q) || q < Q_MIN || q > Q_MAX) {
+            cerr << "validation error: flow must be within [0.5, 2.0], got " << q << "\n";
+            return 2;
+        }
+        if (!isfinite(vLimit) || vLimit < valve::LIMIT_MIN || vLimit > valve::LIMIT_MAX) {
+            cerr << "validation error: limit must be within [1e-5, 0.1], got " << vLimit << "\n";
+            return 2;
+        }
+        if (N != 64 && N != 128 && N != 4096) {
+            cerr << "validation error: valve grid must be one of 64, 128, 4096, got " << N << "\n";
+            return 2;
+        }
+        valve::ValveResult VR = valve::solveValve(q, vLimit, N);
+        if (!VR.ok) {
+            cerr << "valve solver error: " << VR.error << "\n";
+            return 1;
+        }
+        if (wantJson) cout << valve::valveToJson(VR);
+        else cout << valve::valveHuman(VR);
+        return 0;
+    }
+
+    // ---- 原有稳态偏心环空模式 ----
     if (!hasE || !hasQ || !hasN) {
         cerr << "error: --offset, --flow and --grid are required\n";
         printUsage(argv[0]);

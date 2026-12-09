@@ -373,3 +373,136 @@ input[type="range"].range::-moz-range-thumb {
   #profile-chart { height: 300px; }
   .badges { display: none; }
 }
+
+/* ===========================================================================
+   停泵切阀试算模块（新增）
+   =========================================================================== */
+/* 带 display 类的元素使用 hidden 属性时仍需确保隐藏（.layout/.decision-box 等） */
+[hidden] { display: none !important; }
+
+/* ---------------- 模式标签页 ---------------- */
+.mode-tabs {
+  max-width: 1440px;
+  width: 100%;
+  margin: 18px auto 0;
+  padding: 0 28px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.mode-tab {
+  text-align: left;
+  padding: 12px 18px;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: border-color .15s ease, box-shadow .15s ease, transform .08s ease;
+  color: var(--ink-2);
+}
+.mode-tab:hover { border-color: #93c5fd; transform: translateY(-1px); }
+.mode-tab.is-active {
+  border-color: var(--brand);
+  background: linear-gradient(135deg, #f0f9ff, #e0f2fe);
+  box-shadow: 0 6px 18px -10px rgba(3, 105, 161, .55);
+}
+.mode-tab .tab-title { font-size: 16px; font-weight: 800; color: #0c4a6e; letter-spacing: .5px; }
+.mode-tab .tab-sub { font-size: 12.5px; color: var(--ink-3); }
+.mode-tab.is-active .tab-title { color: #075985; }
+
+/* 切阀主按钮用青色系区分稳态按钮 */
+.primary-valve {
+  background: linear-gradient(120deg, #0e7490, #0891b2);
+  box-shadow: 0 8px 18px -8px rgba(14, 116, 144, .7);
+  letter-spacing: 1px;
+}
+.primary-valve:hover:not(:disabled) { box-shadow: 0 12px 22px -8px rgba(14, 116, 144, .75); }
+.num-wrap-wide input[type="number"] { width: 118px; }
+.range-log {
+  background: linear-gradient(90deg, #99f6e4, #5eead4);
+}
+.range-log::-webkit-slider-thumb { border-color: #0f766e; box-shadow: 0 2px 6px rgba(15, 118, 110, .35); }
+.range-log::-moz-range-thumb { border-color: #0f766e; box-shadow: 0 2px 6px rgba(15, 118, 110, .35); }
+
+.kpi-time-value { font-size: 26px; }
+.kpi-decision { font-size: 21px; }
+.kpi-valve-total .kpi-value { font-size: 24px; }
+
+/* ---------------- 结论条 ---------------- */
+.decision-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 15px 18px;
+  border-radius: var(--radius);
+  border: 1.5px solid;
+  box-shadow: var(--shadow);
+}
+.decision-ok {
+  background: var(--ok-bg);
+  border-color: #bbf7d0;
+}
+.decision-timed {
+  background: #f0f9ff;
+  border-color: #bae6fd;
+}
+.decision-icon {
+  flex: none;
+  width: 38px; height: 38px;
+  border-radius: 50%;
+  display: grid; place-items: center;
+  font-size: 20px; font-weight: 800;
+  color: #fff;
+}
+.decision-ok .decision-icon { background: var(--wide); }
+.decision-timed .decision-icon { background: var(--brand); }
+.decision-title { font-size: 16.5px; font-weight: 800; color: var(--ink); margin-bottom: 3px; }
+.decision-ok .decision-title { color: #15803d; }
+.decision-timed .decision-title { color: #075985; }
+.decision-desc { font-size: 13.5px; color: var(--ink-2); }
+
+/* ---------------- 两刻对照表 ---------------- */
+.bracket-card { padding: 18px 20px 16px; }
+.bracket-table { width: 100%; border-collapse: collapse; font-size: 13.5px; margin-top: 6px; }
+.bracket-table th {
+  text-align: left;
+  font-size: 12.5px;
+  color: var(--ink-3);
+  font-weight: 700;
+  padding: 8px 10px;
+  border-bottom: 1.5px solid var(--line);
+  white-space: nowrap;
+}
+.bracket-table td {
+  padding: 11px 10px;
+  border-bottom: 1px solid #f1f5f9;
+  vertical-align: middle;
+}
+.bracket-table tbody tr:last-child td { border-bottom: none; }
+.bracket-table .cell-time { font-weight: 800; color: #0c4a6e; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bracket-table .num { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--ink); }
+.bracket-table .row-close { background: #f0fdf4; }
+.bracket-table .row-close .cell-time { color: #15803d; }
+.cmp-ok { color: #15803d; font-weight: 700; white-space: nowrap; }
+.cmp-no { color: var(--narrow); font-weight: 700; white-space: nowrap; }
+
+/* 切阀图与图例点 */
+#v-curve-chart { width: 100%; height: 380px; display: block; }
+.dot-prev { background: #ea580c; }
+.dot-close { background: #16a34a; }
+.dot-limit { background: #dc2626; }
+.dot-curve { background: #0e7490; }
+
+@media (max-width: 980px) {
+  .mode-tabs { grid-template-columns: 1fr; padding: 0 16px; }
+  #v-curve-chart { height: 320px; }
+  .bracket-table { display: block; overflow-x: auto; white-space: nowrap; }
+}
+@media (max-width: 560px) {
+  .kpi-time-value, .kpi-decision, .kpi-valve-total .kpi-value { font-size: 21px; }
+  #v-curve-chart { height: 300px; }
+}

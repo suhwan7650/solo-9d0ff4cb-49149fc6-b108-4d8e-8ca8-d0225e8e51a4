@@ -7,6 +7,7 @@ services:
     container_name: casing-flush-web
     ports:
       # 宿主 5000 -> 容器 5000；浏览器访问 http://localhost:5000
+      # 页面含两个标签页：稳态冲洗试算（原功能）与停泵切阀试算（新增）
       - "5000:5000"
     environment:
       SOLVER_BIN: /app/solver/solver

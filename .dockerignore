@@ -1,10 +1,16 @@
 .git
 .gitignore
+.gitattributes
 build/
 .tmp/
 .pipcache/
+.npmcache/
 .localpylibs/
+.uicheck/
+node_modules/
+**/node_modules/
 **__pycache__/
 *.pyc
+*.log
 tests/
 README.md

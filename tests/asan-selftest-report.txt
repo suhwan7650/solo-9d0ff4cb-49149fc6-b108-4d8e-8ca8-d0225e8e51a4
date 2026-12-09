@@ -23,4 +23,36 @@ e=+0.45 conductance convergence vs N=512: N64=8.7365e-05 N128=2.0733e-05 N256=4.
   [PASS] e=+0.45 N=256 压降相对 N=512 收敛差 < 5e-4
   [PASS] 偏心 N=128 收敛误差小于 N=64
   [PASS] 同进程重复求解 256 工况结果逐位一致
+
+
+== valve transient selftest (停泵切阀) ==
+  V_total N=64   = 3.6680e-02  relerr=1.8087e-04
+  V_total N=128  = 3.6675e-02  relerr=4.5258e-05
+  V_total N=4096 = 3.6673e-02  relerr=1.1002e-07
+  [PASS] Q=1 N=128 总余液量对参考 0.03667324 相对误差 < 0.1%
+  [PASS] Q=1 N=128 总量误差小于 N=64（单调收敛）
+  [PASS] Q=1 N=4096 总量相对参考误差 < 1e-6（实测约 1e-7）
+  [PASS] Q=1 N=4096 总量与参考值绝对差 < 2e-8
+  [PASS] 锚点 Q=1 L=0.02 N=4096 → 第 23 刻 t=0.023（实际 k=23）
+  [PASS] 锚点 L=0.02 该刻时间 = 0.023
+  [PASS] 锚点 L=0.02 两刻夹住上限：Vrem(0.022)>0.02≥Vrem(0.023)
+    Vrem(0.022)=0.0202684711  Vrem(0.023)=0.0197309925
+  [PASS] 锚点 Q=1 L=1e-5 N=4096 → 第 306 刻 t=0.306（实际 k=306）
+  [PASS] 锚点 L=1e-5 该刻时间 = 0.306
+  [PASS] 锚点 L=1e-5 两刻夹住上限：Vrem(0.305)>1e-5≥Vrem(0.306)
+    Vrem(0.305)=0.000010115646  Vrem(0.306)=0.000009847514
+  [PASS] Q=1 L=0.1（Vtot≈0.0367<0.1）→ 立即切阀 k=0
+  [PASS] Q=0.5 L=0.02（Vtot≈0.0183<0.02）→ 立即切阀
+  [PASS] Q=2 L=0.1（Vtot≈0.0733<0.1）→ 立即切阀
+  [PASS] 总余液量对停泵前流量线性（Q=2 ≈ 2×Q=1，相对差 0）
+  [PASS] 锚点 L=1e-5 曲线瞬时流量 Q(t) 单调衰减
+  [PASS] N=4096 锚点求解耗时 < 5 s（实测 803 ms）
+  [PASS] 同工况重复求解 JSON 逐字节一致（确定性）
+  [PASS] Q=0.4 越界 → ok=false
+  [PASS] Q=2.1 越界 → ok=false
+  [PASS] L=0 越界 → ok=false
+  [PASS] L=0.2 越界 → ok=false
+  [PASS] 网格 256 非切阀档 → ok=false
+  [PASS] NaN 流量 → ok=false
+VALVE_SELFTEST_OK
 SELFTEST_OK

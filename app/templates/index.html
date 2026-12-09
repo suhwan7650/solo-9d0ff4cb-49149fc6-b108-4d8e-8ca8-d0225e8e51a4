@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>套管冲洗 · 偏心环空层流试算</title>
+  <title>套管冲洗 · 环空层流试算台（稳态冲洗 / 停泵切阀）</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
@@ -18,19 +18,35 @@
           </svg>
         </div>
         <div>
-          <h1>套管冲洗 · 偏心环空稳态层流试算</h1>
-          <p class="subtitle">内管横向装偏会改变所需泵压 —— C++ 求解两壁无滑移 Newton 流体充分发展层流</p>
+          <h1>套管冲洗 · 环空层流试算台</h1>
+          <p class="subtitle">原偏心环空稳态泵压 / 流速剖面试算，新增停泵后同心环空余流切阀时刻试算 —— C++ 求解，无外部依赖</p>
         </div>
       </div>
       <div class="badges">
         <span class="badge">外半径 R = 1</span>
         <span class="badge">内半径 r = 0.4</span>
-        <span class="badge">黏度 μ = 1</span>
+        <span class="badge">黏度 ν = 1</span>
+        <span class="badge">时间刻度 Δt = 0.001</span>
       </div>
     </div>
   </header>
 
-  <main class="layout">
+  <!-- ===================== 模式切换 ===================== -->
+  <nav class="mode-tabs" role="tablist" aria-label="试算模式">
+    <button type="button" class="mode-tab is-active" id="tab-steady" role="tab"
+            aria-selected="true" aria-controls="panel-steady" data-mode="steady">
+      <span class="tab-title">稳态冲洗试算</span>
+      <span class="tab-sub">偏心环空 · 泵压 / 流速剖面</span>
+    </button>
+    <button type="button" class="mode-tab" id="tab-valve" role="tab"
+            aria-selected="false" aria-controls="panel-valve" data-mode="valve">
+      <span class="tab-title">停泵切阀试算</span>
+      <span class="tab-sub">同心环空 · 余流 / 最早切阀时刻</span>
+    </button>
+  </nav>
+
+  <!-- ===================== 模式一：原稳态偏心环空 ===================== -->
+  <main class="layout" id="panel-steady" role="tabpanel" aria-labelledby="tab-steady">
     <!-- ===================== 左侧：输入面板 ===================== -->
     <section class="panel controls-card" aria-label="试算输入">
       <h2 class="card-title">试算参数</h2>
@@ -157,17 +173,177 @@
             <li>同心工况采用极坐标通量型二阶差分；偏心工况采用双极坐标（两壁为坐标线）二阶差分，均为对称正定系统，Jacobi 预条件 CG 求解。</li>
             <li>先求单位压降场，再按 <code>s = Q目标 / Q积分</code> 线性缩放；压力梯度同比例缩放，截面积分流量与目标偏差由构造保证并在结果中回读。</li>
             <li>同心 N=128 压降对照解析解误差约 5×10⁻⁶（&lt; 1%），且小于 N=64 误差；±0.45 反号压降完全一致、剖面严格镜像；256 格重复工况逐位一致。</li>
-            <li>越界输入只提示错误，改回合法值即可再次试算。</li>
+            <li>停泵后的切阀时刻试算见上方「停泵切阀试算」标签页；越界输入只提示错误，改回合法值即可再次试算。</li>
           </ul>
         </div>
       </div>
     </section>
   </main>
 
+  <!-- ===================== 模式二：停泵切阀试算（新增） ===================== -->
+  <main class="layout" id="panel-valve" role="tabpanel" aria-labelledby="tab-valve" hidden>
+    <!-- 左侧输入 -->
+    <section class="panel controls-card" aria-label="切阀试算输入">
+      <h2 class="card-title">切阀试算参数</h2>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="v-flow-number">停泵前流量 Q₀</label>
+          <div class="num-wrap">
+            <input id="v-flow-number" type="number" step="0.01" min="0.5" max="2"
+                   value="1" inputmode="decimal">
+          </div>
+        </div>
+        <input id="v-flow-range" class="range" type="range" min="0.5" max="2" step="0.01" value="1">
+        <div class="range-ticks"><span>0.5</span><span>1.0</span><span>2.0</span></div>
+        <p class="hint">停泵前为同心环空稳态层流，流量按截面积分标定；结果对 Q₀ 线性。</p>
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="v-limit-number">清水槽可接收余液上限 L</label>
+          <div class="num-wrap num-wrap-wide">
+            <input id="v-limit-number" type="number" step="any" min="0.00001" max="0.1"
+                   value="0.02" inputmode="decimal" aria-describedby="v-limit-hint">
+          </div>
+        </div>
+        <input id="v-limit-range" class="range range-log" type="range"
+               min="-5" max="-1" step="0.001" value="-1.699"
+               aria-label="余液上限对数滑块（1e-5 至 0.1）">
+        <div class="range-ticks"><span>1e-5</span><span>1e-4</span><span>1e-3</span><span>1e-2</span><span>0.1</span></div>
+        <p id="v-limit-hint" class="hint">对数刻度滑块；允许范围 10⁻⁵～0.1（无量纲余液体积）。</p>
+      </div>
+
+      <div class="field">
+        <div class="field-head"><label>径向网格格数 N</label></div>
+        <div class="segmented" role="radiogroup" aria-label="径向格数">
+          <button type="button" class="v-seg-btn" data-vgrid="64" role="radio" aria-checked="false">64</button>
+          <button type="button" class="v-seg-btn" data-vgrid="128" role="radio" aria-checked="false">128</button>
+          <button type="button" class="v-seg-btn is-active" data-vgrid="4096" role="radio" aria-checked="true">4096</button>
+        </div>
+        <p class="hint">64/128 用于网格收敛核对（Q=1 总量参考 0.03667324，128 格相对误差 &lt; 0.1% 且优于 64）；4096 用于锚点时刻高精度判定。</p>
+      </div>
+
+      <button id="v-compute-btn" class="primary-btn primary-valve" type="button">
+        <span class="btn-label">开始切阀试算</span>
+        <span class="btn-spinner" aria-hidden="true"></span>
+      </button>
+
+      <div id="v-error-banner" class="error-banner" role="alert" hidden></div>
+
+      <div class="samples">
+        <h3 class="samples-title">切阀试算样例（点击即算）</h3>
+        <div class="sample-list">
+          {% for s in valve_samples %}
+          <button type="button" class="v-sample-btn"
+                  data-flow="{{ s.flow }}" data-limit="{{ s.limit }}"
+                  data-vgrid="{{ s.grid }}" data-id="{{ s.id }}">
+            <span class="sample-name">{{ s.title }}</span>
+            <span class="sample-desc">{{ s.desc }}</span>
+          </button>
+          {% endfor %}
+        </div>
+      </div>
+    </section>
+
+    <!-- 右侧结果 -->
+    <section class="results" aria-live="polite">
+      <div class="kpi-grid kpi-grid-4">
+        <article class="kpi kpi-primary kpi-valve-total">
+          <div class="kpi-label">总余液量 V<sub>总</sub>（到流尽累计排液）</div>
+          <div class="kpi-value"><span id="v-kpi-total">—</span></div>
+          <div class="kpi-sub" id="v-kpi-total-sub">Q=1 参考值 0.03667324（N=4096）</div>
+        </article>
+        <article class="kpi kpi-time">
+          <div class="kpi-label">最早可切阀时刻 t*（Δt=0.001）</div>
+          <div class="kpi-value kpi-time-value"><span id="v-kpi-time">—</span></div>
+          <div class="kpi-sub" id="v-kpi-tick">等待试算</div>
+        </article>
+        <article class="kpi">
+          <div class="kpi-label">清水槽上限 L / 判定</div>
+          <div class="kpi-value kpi-decision" id="v-kpi-decision">—</div>
+          <div class="kpi-sub" id="v-kpi-limit">—</div>
+        </article>
+        <article class="kpi">
+          <div class="kpi-label">求解状态</div>
+          <div class="kpi-value kpi-status"><span id="v-kpi-grid">—</span></div>
+          <div class="kpi-sub" id="v-kpi-solver">C++ 瞬态求解器 · CN</div>
+        </article>
+      </div>
+
+      <div id="v-decision-box" class="decision-box" hidden>
+        <div class="decision-icon" id="v-decision-icon">✓</div>
+        <div class="decision-text">
+          <div class="decision-title" id="v-decision-title"></div>
+          <div class="decision-desc" id="v-decision-desc"></div>
+        </div>
+      </div>
+
+      <div class="card bracket-card" id="v-bracket-card" hidden>
+        <div class="card-head">
+          <h2 class="card-title">该刻与上一刻「到流尽的排液量」（V_rem = ∫<sub>t</sub><sup>∞</sup> Q dt）</h2>
+          <div class="legend">
+            <span class="legend-item"><i class="dot dot-prev"></i>上一刻 k*−1</span>
+            <span class="legend-item"><i class="dot dot-close"></i>最早可切阀刻 k*</span>
+            <span class="legend-item"><i class="dot dot-limit"></i>槽容上限 L</span>
+          </div>
+        </div>
+        <table class="bracket-table">
+          <thead>
+            <tr><th>时刻</th><th>刻度 k</th><th>到流尽排液量 V_rem</th><th>瞬时流量 Q(t)</th><th>与上限 L 比较</th></tr>
+          </thead>
+          <tbody>
+            <tr id="v-row-prev">
+              <td class="cell-time" id="v-prev-t">—</td>
+              <td id="v-prev-k">—</td>
+              <td class="num" id="v-prev-v">—</td>
+              <td class="num" id="v-prev-q">—</td>
+              <td id="v-prev-cmp">—</td>
+            </tr>
+            <tr id="v-row-close" class="row-close">
+              <td class="cell-time" id="v-close-t">—</td>
+              <td id="v-close-k">—</td>
+              <td class="num" id="v-close-v">—</td>
+              <td class="num" id="v-close-q">—</td>
+              <td id="v-close-cmp">—</td>
+            </tr>
+          </tbody>
+        </table>
+        <p class="hint" id="v-bracket-note"></p>
+      </div>
+
+      <div class="card chart-card" id="v-chart-card" hidden>
+        <div class="card-head">
+          <h2 class="card-title">余液量衰减曲线 V_rem(t) 与切阀判据（纵轴对数）</h2>
+          <div class="legend">
+            <span class="legend-item"><i class="dot dot-curve"></i>V_rem(t)</span>
+            <span class="legend-item"><i class="dot dot-limit"></i>槽容上限 L</span>
+          </div>
+        </div>
+        <div class="canvas-wrap">
+          <canvas id="v-curve-chart" role="img" aria-label="余液量随时间衰减与切阀时刻图"></canvas>
+        </div>
+      </div>
+
+      <div class="card notes-card">
+        <h2 class="card-title">切阀模型与判据说明</h2>
+        <ul class="notes">
+          <li>几何与物性固定：同心环空内半径 <code>rᵢ=0.4</code>、外半径 <code>Rₒ=1</code>，运动黏度 <code>ν=1</code>，两壁无滑移；停泵前为按输入流量 Q₀ 标定的稳态轴向层流，停泵后两端等压（轴向压力梯度为零）。</li>
+          <li>瞬态方程 <code>∂u/∂t = ∂²u/∂r² + (1/r)∂u/∂r</code>；C++ 采用圆柱通量型二阶径向差分 + Crank-Nicolson（每 0.001 刻度 4 子步）+ Thomas 三对角求解，单线程确定性计算。</li>
+          <li>总余液量 <code>V总 = ∫₀^∞ Q(t)dt</code>；某刻 <code>tₖ=k·0.001</code> 的「到流尽排液量」<code>V_rem(k)=∫_{tₖ}^∞Q dt</code> 由离散系统 <code>qwᵀA⁻¹uₖ</code> 直接给出。</li>
+          <li>判据：<code>V总 ≤ L</code> 时总量达标，<strong>立即切阀</strong>、只列总量；否则取最早满足 <code>V_rem(k) ≤ L</code> 的刻度为最早可切阀时刻，并列出该刻与上一刻的 V_rem（二者夹住 L）。</li>
+          <li>验收锚点（Q=1，N=4096）：L=0.02 应在 <strong>0.023</strong>（k=23）切阀，L=1e-5 应在 <strong>0.306</strong>（k=306）切阀；Q=1 总余液量参考 <strong>0.03667324</strong>，N=128 相对误差约 4.5×10⁻⁵（&lt;0.1%）且小于 N=64。</li>
+          <li>输入越界或求解器无法判定时只返回中文错误，不给出切阀时刻；改回合法值可立即重试。无量纲结果，现场量纲换算需另行接入实际半径/黏度/长度。</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
   <footer class="footer">
-    <span>套管冲洗偏心环空试算 · Flask + C++（确定性单线程求解）· Docker Compose 启动</span>
+    <span>套管环空层流试算台 · Flask + C++（确定性单线程求解）· Docker Compose 启动 · 稳态模块与停泵切阀模块</span>
   </footer>
 
   <script src="{{ url_for('static', filename='app.js') }}"></script>
+  <script src="{{ url_for('static', filename='valve.js') }}"></script>
 </body>
 </html>

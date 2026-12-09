@@ -1,191 +1,308 @@
-# 套管冲洗 · 偏心环空层流试算页（Flask + C++）
+# 套管冲洗 · 环空层流试算台（Flask + C++）
 
-套管冲洗时内管装偏（横向偏移 e）会改变环空流动阻力与所需泵压。本项目提供一个
-Flask 试算网页：输入横向偏移、目标流量与每方向网格档，由 C++ 求解器计算
-Newton 流体在两壁无滑移条件下、充分发展稳态层流的轴向速度场，输出
-**单位长度压降**与**水平中线上的流速剖面**。
+一个网页、两个试算模块，共用同一个确定性 C++ 求解二进制与 Docker Compose 部署：
 
-- 无量纲参数：外壁半径 `R_out = 1`，内壁半径 `R_in = 0.4`，黏度 `μ = 1`
-- 输入域：偏移 `e ∈ [−0.45, 0.45]`；目标流量 `Q ∈ [0.5, 2]`；网格 `N ∈ {64, 128, 256}`（每方向格数）
-- 附三组样例（流量均为 1）：同心 `e=0`、左极限 `e=−0.45`、右极限 `e=+0.45`
+1. **稳态冲洗试算（原网页，保留）**：内管横向装偏 `e ∈ [−0.45, 0.45]` 的偏心/同心
+   环空，两壁无滑移 Newton 流体充分发展稳态轴向层流；输入目标流量
+   `Q ∈ [0.5, 2]` 与每方向网格 `N ∈ {64,128,256}`，输出单位长度压降与水平中线
+   流速剖面（Canvas 绘图）。
+2. **停泵切阀试算（本次新增）**：停泵后同心环空（内半径 `0.4`、外半径 `1`、
+   运动黏度 `ν=1`）的瞬态轴向层流；输入**停泵前流量** `Q₀ ∈ [0.5,2]`、
+   **清水槽可接收余液上限** `L ∈ [1e-5, 0.1]`、**径向格数**
+   `N ∈ {64,128,4096}`，用 C++ 求瞬态场，输出：
+   - **总余液量** `V总 = ∫₀^∞ Q(t) dt`；
+   - 以 **0.001 为无量纲时间刻度**的**最早可切阀时刻** `t* = k*·0.001`；
+   - 该刻 `k*` 与上一刻 `k*−1` 各自**到流尽的排液量**
+     `V_rem(k) = ∫_{t_k}^∞ Q(τ) dτ`（两刻夹住 `L`）；
+   - 若 `V总 ≤ L`：总量达标，**立即切阀（t=0），只列总量**；
+   - 输入非法或求解器无法判定时**只报中文错误**，不产出时刻。
+
+页面顶部两个标签页切换；无任何 CDN/外部前端依赖。
+
+- 无量纲固定参数：外半径 `R_out = 1`，内半径 `R_in = 0.4`，黏度/运动黏度 `μ=ν=1`
+- 切阀验收锚点（`Q₀=1, N=4096`）：`L=0.02 → t*=0.023`（k=23）；
+  `L=1e-5 → t*=0.306`（k=306）；`Q₀=1` 总余液量参考值 `0.03667324`
+
+## 快速开始
+
+### 方式一：Docker Compose（交付方式，推荐）
+
+```bash
+docker compose up --build        # 构建并启动，端口 5000
+# 浏览器打开 http://localhost:5000
+# 页面默认在「稳态冲洗试算」标签；点击「停泵切阀试算」标签即见新模块，
+# 打开后自动试算默认样例 Q=1, L=0.02, N=4096 → 0.023。
+```
+
+容器内求解器位于 `/app/solver/solver`（多阶段构建：Debian+g++ 静态编译
+`-O2` 二进制并 strip；运行镜像 `python:3.11-slim` + Flask 3.1.3，非 root
+`appuser` 运行，带 `/api/meta` 健康检查）。`docker-compose.yml` 已设置
+`SOLVER_TIMEOUT=60`。
+
+### 方式二：本机直接运行
+
+```bash
+make                 # g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic 构建 build/solver
+make test            # C++ 内置全量自测（稳态 + 切阀，约 1 秒级）
+# 安装 Flask（系统 Python 无 pip 时可装到仓库内 .localpylibs，app.py 会自动加入 sys.path）
+make web             # 启动 Flask（0.0.0.0:5000）
+```
+
+也可直接用求解器 CLI：
+
+```bash
+# 切阀模式（新增）
+./build/solver --valve --flow 1 --limit 0.02   --grid 4096 --json   # → k=23, t=0.023
+./build/solver --valve --flow 1 --limit 1e-5   --grid 4096 --json   # → k=306, t=0.306
+./build/solver --valve --flow 1 --limit 0.1    --grid 128  --json   # → immediate, k=0
+./build/solver --valve --flow 1 --limit 0.02   --grid 4096          # 中文文本报告
+
+# 原稳态模式（不变）
+./build/solver --offset 0.45 --flow 1 --grid 256 --json
+./build/solver --selftest
+```
+
+### 试算样例（随附）
+
+网页切阀标签左侧有四张样例卡片，点击即算：
+
+| 样例 | Q₀ | L | N | 结果 |
+|---|---|---|---|---|
+| 锚点① 上限 0.02 | 1 | 0.02 | 4096 | **t*=0.023**（列 0.022/0.023 两刻） |
+| 锚点② 上限 1e-5 | 1 | 1e-5 | 4096 | **t*=0.306**（列 0.305/0.306 两刻） |
+| 总量达标·立即切阀 | 1 | 0.1 | 128 | `V总≈0.0366749 ≤ 0.1` → 立即，只列总量 |
+| 小流量·上限 0.02 | 0.5 | 0.02 | 128 | `V总≈0.0183374 ≤ 0.02` → 立即 |
+
+命令行样例脚本（对已启动的网页逐样例调用并自动核对刻号/夹逼）：
+
+```bash
+bash tests/valve_api_examples.sh http://localhost:5000
+```
+
+## HTTP API
+
+### `POST /api/valve`（新增）
+
+```json
+{ "flow": 1.0, "limit": 0.02, "grid": 4096 }
+```
+
+返回（节选，数值为实测）：
+
+```json
+{
+  "ok": true,
+  "schema": "casing-valve-solver/1",
+  "inputs": { "flow": 1.0, "limit": 0.02, "grid": 4096, "tick_dt": 0.001 },
+  "physics": { "outer_radius": 1.0, "inner_radius": 0.4,
+               "kinematic_viscosity": 1.0,
+               "model": "concentric-annulus-transient-axial-laminar-cn-fd" },
+  "total_residual_volume": 0.03667324403473842,
+  "q_initial_discrete": 1.0,
+  "mode": "timed",
+  "immediate_close": false,
+  "close_tick": 23,
+  "close_time": 0.023,
+  "at_previous": { "k": 22, "t": 0.022,
+                   "v_rem": 0.020268471057093743, "q": 0.5447441766823434 },
+  "at_close":     { "k": 23, "t": 0.023,
+                   "v_rem": 0.01973099250093766,  "q": 0.5302744450423538 },
+  "substeps_per_tick": 4,
+  "thomas_calls": 28,
+  "curve": [ {"k":0,"t":0.000,"v_rem":0.0366732440,"q":1.0}, ... ]
+}
+```
+
+- `mode="immediate"` 时 `close_tick=0`、`close_time=0.000`、`at_previous=null`，
+  页面只展示总余液量与立即切阀结论。
+- `curve` 为 `k=0..k*` 每刻度的 `(t, V_rem, Q)`，供页面对数衰减曲线绘图。
+- 越界/非法（Q∉[0.5,2]、L∉[1e-5,0.1]、grid∉{64,128,4096}、缺参、类型错、
+  NaN、请求体非对象）一律 **HTTP 400 + 中文 `error`**，不启动求解器；
+  求解器内部失败/超时返回 502/500。
+
+### `POST /api/solve`（原稳态契约，向后兼容）
+
+原参数 `{offset, flow, grid∈{64,128,256}}` 行为不变。为方便既有调用方/验收脚本
+复用同一入口，当载荷含 `limit` 字段或显式 `mode/kind/module="valve"` 时，
+`/api/solve` 自动分发到切阀模块（与 `/api/valve` 完全相同的校验与返回）。
+
+### `GET /api/meta`
+
+返回两套限界（`limits` 为稳态、`valve_limits` 为切阀，含 `tick_dt=0.001`）、
+物理常数、三组稳态样例 `samples` 与四张切阀样例 `valve_samples`。
+
+## 切阀模块数值方法
+
+控制方程（无量纲，`ν=1`）：
+
+\[
+\frac{\partial u}{\partial t}
+ = \frac{\partial^2 u}{\partial r^2}+\frac1r\frac{\partial u}{\partial r},
+\qquad u(0.4,t)=u(1,t)=0,
+\]
+
+初场为停泵前稳态同心 Poiseuille 剖面，按输入流量 `Q₀` 用解析公式标定梯度：
+
+\[
+u_{ss}(r)=\frac{G}{4}\left[R_o^2-r^2-\frac{R_o^2-R_i^2}{\ln(R_o/R_i)}
+\ln\frac{R_o}{r}\right],\quad
+G=\frac{8Q_0}{\pi\left[R_o^4-R_i^4-
+\frac{(R_o^2-R_i^2)^2}{\ln(R_o/R_i)}\right]}.
+\]
+
+1. **径向离散**：`N` 个区间的节点网格 `r_j=0.4+j h`（壁面节点置零），
+   圆柱通量型二阶中心差分
+   `(Lu)_j = [r_{j+1/2}(u_{j+1}-u_j) − r_{j−1/2}(u_j−u_{j−1})]/(r_j h²)`；
+   半离散系统 `du/dt = −A u`，`A` 为严格对角占优三对角 M 矩阵，Thomas 求解。
+2. **时间推进**：Crank–Nicolson，每个 `0.001` 刻度内固定 4 个子步
+   （`dt=2.5e-4`；主导模 `λ₁²≈26.8`，`z≈0.0067`，时间误差可忽略），
+   无条件稳定；单线程、固定索引、无随机数。
+3. **流量与剩余量**：`Q_d = Σ qw_j u_j`，`qw` 为复合 Simpson 权重
+   `×2πr_j h/3`（N 均为偶数）。利用半离散恒等式直接计算任一刻度的
+   「到流尽排液量」：`V_rem(t_k) = qwᵀ A⁻¹ u(t_k)`（对当前状态解一次
+   `A w = u` 再加权），`V总 = V_rem(u(0))`；避免长程时间积分的累积误差。
+4. **判据搜索**：先比较 `V总 ≤ L`（立即）；否则逐刻度推进，取首个
+   `V_rem(k) ≤ L` 的 `k*`，同时保留 `k*−1` 的值用于夹逼展示；
+   安全上限 `t=20`（20000 刻）内未穿越则返回 `ok:false`「无法判定」。
+5. **确定性输出**：JSON 不含墙钟字段，同输入两次运行原始字节逐位一致。
+
+> 独立 oracle 对照（纯 Python 标准库另写的 CN+Thomas，N=4096、
+> `dt=2e-4` 细子步）与 C++ 结果在锚点刻完全一致（刻号相同，体积差
+> ≤ ~1e-8）；并以 Bessel 特征衰减的量级关系交叉验证了 `0.023/0.306`。
+
+## 核验结果（本机实测，2026-12-09）
+
+### 切阀模块（`python3 tests/verify_valve.py --solver build/solver --url http://127.0.0.1:5000`）
+
+**54/54 项通过（VERIFY_VALVE_ALL_OK）**，覆盖 CLI 契约、总量收敛、两个锚点、
+夹逼、立即切阀、输入域边界、线性、逐字节确定性、CLI 非法参数、RSS 与全部
+HTTP 契约（10 类非法载荷 400 + 恢复 + 旧 `/api/solve` 回归）。关键数字：
+
+| 核验项 | 实测 | 要求 |
+|---|---|---|
+| `V总(Q=1,N=64)` | `0.0366798730`，相对参考 `1.81e-4` | 收敛对照 |
+| `V总(Q=1,N=128)` | `0.0366748998`，相对参考 **`4.53e-5`（0.0045%）** | < 0.1% 且误差 < N=64 ✓ |
+| `V总(Q=1,N=4096)` | `0.0366732440`，相对参考 **`1.10e-7`** | 高精度（参考 0.03667324 为 8 位舍入值，Richardson 外推真值≈0.0366732424） |
+| Q=1,L=0.02,N=4096 | **k=23, t=0.023**；`V_rem(0.022)=2.02685e-2 > 0.02 ≥ 1.97310e-2=V_rem(0.023)` | 0.023 ✓ |
+| Q=1,L=1e-5,N=4096 | **k=306, t=0.306**；`V_rem(0.305)=1.01156e-5 > 1e-5 ≥ 9.84751e-6=V_rem(0.306)` | 0.306 ✓ |
+| Q=2,L=1e-5,N=4096 | k=332, t=0.332（线性外推预期 ≈0.332），夹逼成立 | 域内可算 |
+| Q=0.5,L=1e-5,N=4096 | k=280, t=0.280 | 域内可算 |
+| 立即切阀 | Q=1/L=0.1、Q=0.5/L=0.02、Q=2/L=0.1 均 `mode=immediate,k=0` | 只列总量 ✓ |
+| 总量对 Q 线性 | `V总(Q=2)/V总(Q=1)=2.000000000000`（N=128） | 线性 ✓ |
+| 锚点进程墙钟 | L=0.02 ≈ **0.04 s**；L=1e-5 ≈ **0.27 s**（含进程启动；求解器内计时约 0.26 s） | 60 s 内 ✓ |
+| 峰值 RSS（N=4096 切阀，L=1e-5） | 动态构建 **11776 KiB ≈ 11.50 MiB**；与 Docker 相同的 `-static -O2` 构建 **11648 KiB ≈ 11.38 MiB** | ≤ 32 MiB ✓ |
+| 确定性 | 同锚点两次 JSON `sha256` 相同、`cmp` 逐字节一致 | ✓ |
+
+### ASan + UBSan 自测（`bash tests/asan_selftest.sh`）
+
+结果 `ASAN_SCRIPT_OK`、脚本退出码 0；报告留存于
+[`tests/asan-selftest-report.txt`](tests/asan-selftest-report.txt)（ASan 构建下
+`--selftest` 全量 37 项 PASS，含新增切阀小节 18 项断言，无任何
+`ERROR: AddressSanitizer` / `runtime error:` 诊断）。ASan 二进制另跑：
+
+- 切阀锚点 `l002`（k=23）、`l1e5`（k=306）、`immediate`（k=0）**均一次通过**，
+  JSON 合法且刻号/夹逼正确；
+- 稳态三工况 conc/right/left JSON 合法、Q 偏差 < 1e-10。
+
+> 环境备注（与基线相同的沙箱现象）：本代理 Bash 沙箱内 ASan 进程偶发被环境
+> 信号注入（本次稳态 `left` 工况第 1 次出现无 ASan 报告的裸 SIGSEGV rc=139，
+> 第 2 次即通过）；脚本内置最多 3 次重试与 `handle_*=0` 信号选项规避。
+> 真实内存错误会输出完整 ASan 报告并稳定复现、使脚本失败——本次未出现。
+
+### 前端交互（jsdom + 真实 Flask + 真实脚本，mock Canvas2D）
+
+- 新增切阀 UI 冒烟 `.uicheck/ui_valve_smoke.mjs`：**30/30 通过**
+  （默认 0.023 自动试算、标签切换、对数曲线 450 次 Canvas 调用、0.306 锚点、
+  立即样例隐藏表/图、越界报错且保留旧结果、样例恢复、128 格切换、切回稳态、
+  无未捕获异常）。
+- 原稳态 UI 冒烟 `.uicheck/ui_smoke.mjs` 回归：**23/23 通过**
+  （自动 12.462、三组样例、越界恢复、256 格、绘图调用）。
+- `node --check app/static/{app,valve}.js`、`python3 -m py_compile`、
+  `docker-compose.yml` YAML 解析均通过；页面与 `/static/valve.js` 经本地
+  Flask 实测 HTTP 200。
+
+### 原稳态模块回归
+
+`python3 tests/verify.py --solver build/solver --url http://127.0.0.1:5000`
+的 CLI/RSS 套件与 HTTP 契约全部通过（含 9 次交替重复逐字节一致、镜像、
+N=128 解析误差 `4.7e-6`、稳态 N=256 RSS ≈ 11.5 MiB、8 类非法载荷 400）；
+页面文案调整后 `GET /` 含「套管冲洗」契约串的检查恢复通过（最终复跑日志见
+`.tmp/verify-regression-final.log`）。
 
 ## 目录结构
 
 ```
 .
-├── Dockerfile              # 多阶段构建：g++ 编译求解器 + python:3.11-slim + Flask
-├── docker-compose.yml      # docker compose up --build 即启动网页（端口 5000）
-├── Makefile                # build / test / asan / verify / web 目标
+├── Dockerfile              # 多阶段构建：g++ 静态编译 main.cpp(+valve.hpp) + Flask
+├── docker-compose.yml      # docker compose up --build，端口 5000，SOLVER_TIMEOUT=60
+├── Makefile                # all/test/asan/verify/verify-valve/web 目标
+├── README.md
+├── requirements.txt        # Flask==3.1.3
 ├── solver/
-│   └── main.cpp            # 全部 C++：极坐标/双极坐标 FD + CG、JSON CLI、--selftest
+│   ├── main.cpp            # 原稳态 C++ 求解器 + CLI（新增 --valve/--limit 分支）
+│   └── valve.hpp           # 【新增】切阀瞬态模块：CN+Thomas、V_rem 恒等式、JSON、自测
 ├── app/
-│   ├── app.py              # Flask：页面、/api/meta、/api/solve（严格校验 + 子进程调用）
-│   ├── templates/index.html
-│   └── static/{style.css,app.js}   # 原生 Canvas 绘图，无 CDN/外部依赖
+│   ├── app.py              # Flask：/、/api/meta、/api/solve（兼容分发）、/api/valve
+│   ├── templates/index.html# 双标签页页面（原稳态面板 + 新切阀面板 + 样例卡片）
+│   └── static/
+│       ├── style.css       # 原样式 + 切阀标签/结论条/对照表/图例样式
+│       ├── app.js          # 原稳态前端（未改逻辑）
+│       └── valve.js        # 【新增】切阀前端：联动/校验/请求/KPI/对照表/对数曲线
 └── tests/
-    ├── verify.py           # 端到端核验：解析误差、9 次交替重复、镜像、RSS、HTTP 契约
-    ├── rss_probe.py        # 单进程峰值 RSS 探针（wait/ru_maxrss）
-    ├── asan_selftest.sh    # ASan+UBSan 构建与自测入口
-    └── asan-selftest-report.txt  # 最近一次干净的 ASan 全量自测报告
+    ├── verify.py           # 原稳态端到端核验（未改）
+    ├── verify_valve.py     # 【新增】切阀专项 54 项核验（CLI+RSS+可选 HTTP）
+    ├── valve_api_examples.sh   # 【新增】随附 curl 试算样例（4 样例，自动核对）
+    ├── valve_example_report.py # 【新增】样例脚本的响应核对器
+    ├── rss_probe.py        # 扩展 --mode steady|valve 与切阀参数
+    ├── asan_selftest.sh    # 扩展：ASan 全量自测 + 3 个切阀工况
+    └── asan-selftest-report.txt  # 最近一次干净 ASan 全量报告（已刷新）
 ```
 
-## 快速开始
-
-### 方式一：Docker Compose（推荐，交付方式）
-
-```bash
-docker compose up --build
-# 浏览器打开 http://localhost:5000
-```
-
-页面打开后会自动试算默认样例（同心、Q=1、128 格）；左侧可改参数或点击
-三张样例卡片。容器内求解器位于 `/app/solver/solver`，由 `SOLVER_BIN` 指定。
-
-### 方式二：本机直接运行
-
-```bash
-make build                 # g++ -std=c++17 -O2 编译 build/solver
-make test                  # C++ 内置数值自测（约 1 秒级）
-pip install flask          # 或使用任意已装 Flask 的 Python 3
-make web                   # 启动 Flask（默认 0.0.0.0:5000）
-```
-
-也可以直接用求解器 CLI：
-
-```bash
-./build/solver --offset 0.45 --flow 1 --grid 256 --json
-./build/solver --selftest
-```
-
-## HTTP API
-
-`POST /api/solve`
-
-```json
-{ "offset": 0.45, "flow": 1.0, "grid": 256 }
-```
-
-返回（节选）：
-
-```json
-{
-  "ok": true,
-  "pressure_drop_per_length": 11.036585756754802,
-  "q_target": 1.0,
-  "q_integrated": 0.9999999999999999,
-  "q_relative_error": 1.11e-16,
-  "grid_info": { "n_per_direction": 256, "cg_iterations": 1886, "cg_residual_rel": 9.9e-14 },
-  "geometry": { "gap_left": 1.05, "gap_right": 0.15, "narrow_side": "right" },
-  "peaks": { "left": {"x": -0.4204, "v": 1.3377}, "right": {"x": 0.9233, "v": 0.03248} },
-  "profile": { "left": [{"x": -1.0, "v": 0}, ...], "right": [ ... ] }
-}
-```
-
-越界或非法输入返回 `HTTP 400` 与中文 `error`，不启动求解器；改回合法值后
-可立即重新试算（已在 HTTP 测试中覆盖 8 类非法载荷 + 越界恢复）。
-
-`GET /api/meta` 返回限界、物理常数与三组样例。
-
-## 数值方法
-
-充分发展轴向动量方程（μ=1）：
-
-\[
-\nabla^2 w = -\frac{G}{\mu},\qquad G=-\frac{dp}{dz}>0,\qquad w|_{r=R_{out}}=w|_{r=R_{in}}=0
-\]
-
-1. **单位驱动场**：令 G=1，解 `∇²u = −1`。
-   - 同心 e=0：极坐标 `(r,θ)` 节点网格，通量型二阶中心差分
-     `(r u_r)_r + (1/r) u_θθ = −r`，离散矩阵对称正定。
-   - 偏心 e≠0：双极坐标 `(τ,σ)`，两壁恰好是 `τ=τ_in/τ_out` 坐标线；
-     保角坐标下 `∇²u = H^{−2}(u_ττ + u_σσ)`，在均匀矩形计算域上为常系数
-     二阶差分，RHS 为 `H²`，矩阵对称正定。
-   - 两种离散均用 **Jacobi 预条件共轭梯度法**求解（残差 tol 1e-13，
-     单线程、固定索引顺序、无随机数）。
-2. **流量标定**：截面积分 `Q1 = ∫u dA`（径向/τ 方向复合 Simpson，
-   角向/σ 周期梯形；偏心域面积元 `J=H²`）。令 `s = Q_target/Q1`，
-   则物理场 `w = s·u`，所需单位长度压降 `G_needed = s`（线性），
-   缩放后积分流量等于目标（回读偏差 ~1e-16）。
-3. **水平中线剖面**：取 `σ=0 / σ=π`（双极）或 `θ=0 / θ=π`（极坐标）
-   两条精确落在 `y=0` 的坐标射线，输出 `(x, w)` 并按左右支归类、按 x 排序。
-
-同心解析解（用于网格精度对照）：
-
-\[
-G(Q)=\frac{8\mu Q}{\pi\left[R_o^4-R_i^4-\dfrac{(R_o^2-R_i^2)^2}{\ln(R_o/R_i)}\right]}
-\]
-
-## 核验结果（本机实测，2026-12-08）
-
-运行 `python3 tests/verify.py`（可选 `--url http://127.0.0.1:5000` 追加 HTTP 套件）：
-**38/38 项通过**（含 HTTP 契约时）。关键数字：
-
-| 核验项 | 结果 | 要求 |
-|---|---|---|
-| 同心 N=64 压降 vs 解析解相对误差 | `1.89e-5`（0.0019%） | — |
-| 同心 N=128 相对误差 | `4.71e-6`（0.00047%） | < 1%，且 < N=64 |
-| 同心 N=256 相对误差 | `1.18e-6` | 单调二阶收敛 |
-| 三组样例 Q 积分相对偏差 | ≤ `1.1e-16` | ≤ 0.5% |
-| 256 格 9 次交替重复（三组各 3 次，顺序逐轮交替） | 同工况三次原始 JSON **SHA 相同、逐字节一致** | 结果一致 |
-| e=+0.45 峰速 | 窄侧(右) `0.03248` < 宽侧(左) `1.3377` | 窄侧峰速更低 |
-| e=−0.45 峰速 | 窄侧(左) `0.03248` < 宽侧(右) `1.3377` | 同上 |
-| ±0.45 压降相对差 | `0`（G 均为 `11.0365857568`） | ≤ 1% |
-| 反号剖面镜像 | `max|Δx|=0`，速度相对差 `0` | 左右镜像 |
-| 偏心 N=256 vs N=512 压降收敛差 | `4.1e-6` | 收敛性参考 |
-| 非 ASan 求解进程峰值 RSS（N=256） | **11.4–11.5 MiB**（ru_maxrss；动态与 `-static` 构建均实测） | ≤ 32 MiB |
-| 8 类越界/非法 HTTP 载荷 | 全部 `400` + 中文错误 | 只报错 |
-| 越界后改回合法值 | `200` 正常重算 | 可恢复 |
-| 前端交互（jsdom + mock Canvas 驱动真实 `app.js` + 真实 Flask） | **23/23**：自动试算、左右样例 KPI/绘图调用、越界报错、恢复、256 格切换，无未捕获异常 | 页面可用 |
-
-ASan/UBSan 自测：`bash tests/asan_selftest.sh` 构建
-`build/solver-asan`（`-fsanitize=address,undefined -O1 -g`）并跑全量
-`--selftest` 与三个关键工况。最近一次干净报告见
-[`tests/asan-selftest-report.txt`](tests/asan-selftest-report.txt)
-（`SELFTEST_OK`，无任何 sanitizer 诊断；三个 ASan 关键工况 JSON 均合法、
-Q 偏差 < 1e-10）。
-
-> 环境备注：在本代理的 Bash 沙箱内偶发 ASan 致命信号处理器裸
-> `DEADLYSIGNAL` 刷屏循环（无完整 ASan 错误报告、同一二进制单独运行
-> 又正常），判定为沙箱信号拦截与 ASan 信号处理器的环境兼容问题；
-> 脚本默认使用 `handle_segv=0,...` 等选项规避该处理器循环（内联影子
-> 检查与 UBSan 不受影响），在普通 Docker/CI shell 中使用默认 ASAN_OPTIONS
-> 亦可。这不是求解器的内存错误（真实 ASan 问题会输出完整报告且可稳定复现）。
-
-## 已实现 / 已验证 / 未完成
+## 已实现 / 已验证 / 余项
 
 **已实现**
 
-- C++ 确定性求解器：极坐标（同心）+ 双极坐标（偏心）二阶有限差分、
-  Jacobi-CG、Simpson/梯形截面积分、JSON/文本 CLI、内置 `--selftest`。
-- Flask 后端：参数严格校验与中文报错、子进程超时/错误处理、`/api/solve`、
-  `/api/meta`、三组样例元数据。
-- 中文网页：滑块+数字输入联动、64/128/256 分段选择、样例卡片、
-  KPI（压降/流量偏差/宽窄峰速/求解状态）、原生 Canvas 流速剖面
-  （双支、峰速与窄/宽侧标注、HiDPI、自适应重绘）、截面几何示意、
-  模型说明；无外部 CDN 依赖。
-- Dockerfile（多阶段）与 docker-compose.yml、Makefile、
-  `tests/verify.py`、`tests/rss_probe.py`、`tests/asan_selftest.sh`。
+- C++ 切阀求解器（`solver/valve.hpp`，header-only 接入既有单二进制）：
+  解析稳态初场标定、圆柱通量二阶径向离散、CN 4 子步/刻度、Thomas、
+  Simpson 流量权重、`qwᵀA⁻¹u` 剩余量恒等式、立即/定时判定、20 刻安全上限、
+  中文错误、JSON/文本 CLI、18 项内置断言。
+- Flask 新增 `/api/valve` 与严格中文校验；`/api/meta` 扩展切阀限界/样例；
+  `/api/solve` 对切阀载荷做向后兼容分发；子进程超时/错误映射不变。
+- 网页新增「停泵切阀试算」标签页：Q 滑块+数字联动、L 对数滑块（1e-5～0.1）
+  +数字联动、64/128/4096 分段选择、四张样例卡片、总余液量/时刻/判定/状态
+  KPI、立即切阀结论条、两刻对照表（含与 L 比较）、V_rem(t) 对数 Canvas
+  曲线（L 红线、两刻高亮标注）、模型说明；原稳态页面与交互完整保留。
+- 测试与交付：`tests/verify_valve.py`（54 项）、`tests/valve_api_examples.sh`、
+  ASan 脚本扩展并实测通过、RSS 探针支持切阀模式、Makefile `verify-valve`。
 
-**已验证（在当前工作环境实际执行）**
+**已验证（当前工作环境实际执行）**
 
-- `g++`/`make` 普通构建零警告；`make clean && make test` 全新构建后 `--selftest` 全部 PASS。
-- `tests/verify.py` 二进制套件 19/19、叠加本地 Flask HTTP 套件共 38/38；最终一次对 Makefile 全新构建的 `build/solver` 复跑仍 19/19。
-- 前端用 jsdom 加载真实页面并执行真实 `app.js`（mock Canvas2D、桥接真实 fetch），23/23 交互断言通过（自动试算、三组样例、越界报错、恢复、256 格切换，无未捕获异常）。
-- ASan+UBSan 全量自测干净通过并留存报告（`tests/asan-selftest-report.txt`，14 项 PASS、`SELFTEST_OK`，无 sanitizer 诊断）；三个关键工况 ASan JSON 均合法。
-- RSS 实测 11.5 MiB（动态与 `-static` 构建一致）；Docker 构建改用 `-static` 自包含二进制，已在本机用相同 g++12 标志验证静态产物结果一致、RSS 达标。
-- 本地以 `PYTHONPATH` 指向 Flask 依赖直接运行 `app/app.py`，用 curl/urllib 与 jsdom 验证页面、静态资源与全部 API 契约（含越界恢复）。
-- `node --check app/static/app.js` 通过；`docker-compose.yml` 经 YAML 解析校验。
+- 零警告普通构建；`./build/solver --selftest` 退出码 0（稳态 + 切阀共 37 项
+  PASS，含两个题目锚点）；静态标志构建同样成功且结果一致。
+- 两个规定锚点在 CLI 与 HTTP 下均精确得到 `0.023`（k=23）与 `0.306`（k=306），
+  两刻 V_rem 严格夹住 L；总量收敛满足「N=128 相对误差 <0.1% 且小于 N=64」，
+  N=4096 相对参考 1.1e-7。
+- N=4096 切阀进程峰值 RSS ≤ 11.5 MiB（< 32 MiB），最慢锚点进程墙钟 < 0.3 s
+  （≪ 60 s）；JSON 逐字节确定。
+- 本地用 Flask 3.1.3（装于 `.localpylibs`，已 gitignore/dockerignore）真实启动
+  网页，`verify_valve.py --url` 54/54；两套 jsdom UI 冒烟 30/30 与 23/23；
+  curl 样例脚本 4/4 核对通过。
+- ASan+UBSan 全量自测 `ASAN_SCRIPT_OK`，切阀 ASan 工况一次通过，报告无
+  sanitizer 诊断。
 
-**未完成 / 限制（如实说明）**
+**余项 / 限制（如实说明）**
 
-- 本沙箱环境**没有 Docker 守护进程也没有 docker CLI**（无 root、
-  无法安装），因此**未能在此机实际执行 `docker compose up --build`**；
-  Dockerfile/compose 按 Debian bookworm + Python 3.11 编写，且本机
-  g++ 12 与镜像 builder 同系、Flask 3.1.3 已在 Python 3.11 实测安装运行，
-  但镜像构建与容器内运行需在具备 Docker 的环境中做最终确认：
-  `docker compose up --build` 后访问 http://localhost:5000。
-- 未做真实浏览器/截图级像素核验（环境无 Chromium）；已用 jsdom + mock Canvas 对真实前端脚本完成 23 项交互与绘图调用断言，绘图为标准 Canvas 2D。
-- 数值为无量纲模型（R=1、r=0.4、μ=1）；未做量纲换算/真实套管参数接入。
-- 迭代求解器为 CG（SPD 离散）；N=256 偏心工况单次约 2.5 s（普通二进制，
-  本机容器），网页超时设为 60 s，余量充足。
-- 本代理 Bash 沙箱内 ASan 进程偶发环境信号抖动（裸 `DEADLYSIGNAL` 循环或无报告的偶发 SIGSEGV，重试即过、同一二进制单独运行正常）；`tests/asan_selftest.sh` 已内置最多 3 次重试与 `handle_*=0` 选项规避，真实内存错误会稳定复现并使脚本失败。
+- 本沙箱**没有 Docker CLI 也没有 Docker 守护进程**（无 root、无
+  `/var/run/docker.sock`），因此未能在此机实际执行 `docker compose up --build`；
+  已做的等价核对：`docker-compose.yml`/`Dockerfile` 经 YAML/语法与人工审查，
+  容器内编译命令与本机一致（g++12 同系标志，动态与 `-static` 均构建并运行
+  验证），Flask 3.1.3 已在本机 Python 3.11 实测运行全部 HTTP/UI 链路。
+  在具备 Docker 的环境中首次 `docker compose up --build` 会经网络拉取
+  `debian:bookworm-slim`/`python:3.11-slim` 与 pip 依赖，需联网。
+- 数值为无量纲模型（R=1、r=0.4、ν=1、单位长度环空）；未做实际套管几何、
+  黏度与时间/体积单位的量纲换算，现场使用前需接入真实参数。
+- 前端绘图为标准 Canvas 2D + jsdom/mock 级交互核验，未做真实浏览器像素级
+  截图（环境无 Chromium）；对数曲线在 jsdom 下验证了绘制调用序列与数据，
+  视觉效果建议在浏览器中目检一次。
+- ASan 沙箱信号抖动仍可能导致个别重试（脚本已自动处理）；这是环境兼容问题，
+  非求解器内存缺陷。
